@@ -1,0 +1,480 @@
+services:
+  # ==============================================
+  # VPN GATEWAY - All download traffic goes through here
+  # ==============================================
+  gluetun:
+    image: docker.io/qmcgaw/gluetun:latest
+    container_name: gluetun
+    hostname: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      # qBittorrent
+      - 6881:6881
+      - 6881:6881/udp
+      - 9091:9091
+      # Prowlarr
+      - 9696:9696
+      # Sonarr
+      - 8989:8989
+      # Radarr
+      - 7878:7878
+      # Bazarr
+      - 6767:6767
+      # FlareSolverr (internal only)
+      - 8191:8191
+      # Youtarr
+      - 3087:3011
+      # VPN forwarded port
+      - 20565:20565
+      # Gluetun control server
+      - 8000:8000
+    volumes:
+      - ${COMPOSE_DIR}/gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
+      - VPN_TYPE=openvpn
+      - OPENVPN_USER=${OPENVPN_USER}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD}
+      - OPENVPN_VERSION=2.6
+      - SERVER_COUNTRIES=${SERVER_REGIONS}
+      - TZ=${TZ}
+      - UPDATER_PERIOD=24h
+      - HTTPPROXY=off
+      - SHADOWSOCKS=off
+      - FIREWALL_OUTBOUND_SUBNETS=172.20.0.0/16
+    healthcheck:
+      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # VPN-PROTECTED SERVICES (route through Gluetun)
+  # ==============================================
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    network_mode: "service:gluetun"
+    environment:
+      - LOG_LEVEL=info
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - WEBUI_PORT=9091
+    volumes:
+      - ${COMPOSE_DIR}/qbittorrent:/config
+      - ${DOWNLOADS_PATH}:/downloads
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9091 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    restart: unless-stopped
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${COMPOSE_DIR}/prowlarr:/config
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9696/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${COMPOSE_DIR}/sonarr:/config
+      - ${DOWNLOADS_PATH}:/downloads
+      - ${MEDIA_PATH}/tvshows:/tv
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8989/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    restart: unless-stopped
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${COMPOSE_DIR}/radarr:/config
+      - ${DOWNLOADS_PATH}:/downloads
+      - ${MEDIA_PATH}/movies:/movies
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:7878/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    restart: unless-stopped
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - ${COMPOSE_DIR}/bazarr:/config
+      - ${MEDIA_PATH}/movies:/movies
+      - ${MEDIA_PATH}/tvshows:/tv
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:6767/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  youtarr:
+    image: docker.io/dialmaster/youtarr:latest
+    container_name: youtarr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+      youtarr-db:
+        condition: service_healthy
+    environment:
+      - IN_DOCKER_CONTAINER=1
+      - TZ=${TZ}
+      - DB_HOST=172.20.1.10
+      - DB_PORT=3321
+      - DB_USER=root
+      - DB_PASSWORD=${YOUTARR_DB_PASSWORD}
+      - DB_NAME=youtarr
+      - AUTH_ENABLED=true
+      - AUTH_PRESET_USERNAME=${YOUTARR_AUTH_USERNAME}
+      - AUTH_PRESET_PASSWORD=${YOUTARR_AUTH_PASSWORD}
+      - YOUTUBE_OUTPUT_DIR=/media/youtube
+    volumes:
+      - ${MEDIA_PATH}/youtube:/usr/src/app/data
+      - ${COMPOSE_DIR}/youtarr/images:/app/server/images
+      - ${COMPOSE_DIR}/youtarr/config:/app/config
+      - ${COMPOSE_DIR}/youtarr/jobs:/app/jobs
+    mem_limit: 512m
+    restart: unless-stopped
+
+  youtarr-db:
+    image: docker.io/mariadb:10.11
+    container_name: youtarr-db
+    environment:
+      - MYSQL_ROOT_PASSWORD=${YOUTARR_DB_PASSWORD}
+      - MYSQL_DATABASE=youtarr
+      - MYSQL_TCP_PORT=3321
+      - MYSQL_CHARSET=utf8mb4
+      - MYSQL_COLLATION=utf8mb4_unicode_ci
+    volumes:
+      - ${COMPOSE_DIR}/youtarr/database:/var/lib/mysql
+    command: --port=3321 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -P 3321 -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 512m
+    restart: unless-stopped
+    networks:
+      homelab:
+        ipv4_address: 172.20.1.10
+
+  # ==============================================
+  # MEDIA
+  # ==============================================
+
+  jellyfin:
+    image: docker.io/jellyfin/jellyfin:latest
+    container_name: jellyfin
+    ports:
+      - 8096:8096
+      - 8920:8920
+    devices:
+      - /dev/dri:/dev/dri    # Intel Quick Sync (UHD 630) for hardware transcoding
+    volumes:
+      - ${COMPOSE_DIR}/jellyfin:/config
+      - ${CACHE_PATH}:/cache
+      - ${MEDIA_PATH}:/media
+    environment:
+      - TZ=${TZ}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8096/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 2g
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # SEARCH
+  # ==============================================
+
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: searxng
+    ports:
+      - ${SERVER_IP}:4000:8080
+    volumes:
+      - ${COMPOSE_DIR}/searxng:/etc/searxng
+    environment:
+      - SEARXNG_SECRET_KEY=${SEARXNG_SECRET_KEY}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # INFRASTRUCTURE
+  # ==============================================
+
+  nginx-proxy-manager:
+    image: docker.io/jc21/nginx-proxy-manager:latest
+    container_name: nginx-proxy-manager
+    ports:
+      - 0.0.0.0:80:80
+      - ${SERVER_IP}:81:81
+      - 0.0.0.0:443:443
+    volumes:
+      - ${COMPOSE_DIR}/nginx:/data
+      - ${COMPOSE_DIR}/letsencrypt:/etc/letsencrypt
+    environment:
+      - TZ=${TZ}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:81/api/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  adguard:
+    image: docker.io/adguard/adguardhome:latest
+    container_name: adguard
+    ports:
+      - ${SERVER_IP}:53:53/tcp
+      - ${SERVER_IP}:53:53/udp
+      - ${SERVER_IP}:3000:3000/tcp   # Setup wizard (first boot only)
+      - ${SERVER_IP}:8053:80/tcp
+    volumes:
+      - ${COMPOSE_DIR}/adguard/work:/opt/adguardhome/work
+      - ${COMPOSE_DIR}/adguard/conf:/opt/adguardhome/conf
+    environment:
+      - TZ=${TZ}
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  wireguard:
+    image: ghcr.io/wg-easy/wg-easy:latest
+    container_name: wireguard
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+    ports:
+      - 51820:51820/udp
+      - ${SERVER_IP}:51821:51821/tcp
+    volumes:
+      - ${COMPOSE_DIR}/wireguard:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    environment:
+      - WG_HOST=${PUBLIC_IP}
+      - PASSWORD_HASH=${WG_PASSWORD_HASH}
+      - WG_ALLOWED_IPS=${LAN_SUBNET}
+      - TZ=${TZ}
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  glance:
+    image: docker.io/glanceapp/glance:latest
+    container_name: glance
+    ports:
+      - ${SERVER_IP}:3001:8080
+    volumes:
+      - ${COMPOSE_DIR}/glance:/app/config
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - TZ=${TZ}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  portainer:
+    image: docker.io/portainer/portainer-ce:latest
+    container_name: portainer
+    ports:
+      - ${SERVER_IP}:9000:9000
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${COMPOSE_DIR}/portainer:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9000/api/system/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # MINECRAFT (CraftyControl web panel)
+  # ==============================================
+
+  crafty:
+    image: registry.craftycontrol.com/craftycontrol/crafty-4:latest
+    container_name: crafty
+    ports:
+      - 8443:8443           # Web panel (HTTPS)
+      - 8123:8123           # Dynmap (optional)
+      - 19132:19132/udp     # Bedrock (optional)
+      - 25500-25600:25500-25600  # Server ports
+    volumes:
+      - ${COMPOSE_DIR}/crafty/backups:/crafty/backups
+      - ${COMPOSE_DIR}/crafty/logs:/crafty/logs
+      - ${COMPOSE_DIR}/crafty/servers:/crafty/servers
+      - ${COMPOSE_DIR}/crafty/config:/crafty/app/config
+      - ${COMPOSE_DIR}/crafty/import:/crafty/import
+    environment:
+      - TZ=${TZ}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -skf https://localhost:8443/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    mem_limit: 3g
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # AUTO-UPDATE
+  # ==============================================
+
+  watchtower:
+    image: docker.io/containrrr/watchtower:latest
+    container_name: watchtower
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - TZ=${TZ}
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+      - WATCHTOWER_ROLLING_RESTART=true
+      - WATCHTOWER_TIMEOUT=60s
+      - WATCHTOWER_INCLUDE_STOPPED=false
+      - WATCHTOWER_REVIVE_STOPPED=false
+    mem_limit: 64m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+# ==============================================
+# NETWORKS
+# ==============================================
+networks:
+  homelab:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
