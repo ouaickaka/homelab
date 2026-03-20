@@ -116,6 +116,49 @@ Create an admin account within 5 minutes of first start or it locks out.
 
 ---
 
+## Remote Access
+
+Access the server from anywhere with `ssh homelab`.
+
+### 1. DNS Record
+
+Add an A record for your domain pointing to your public IP:
+
+```
+homelab.example.com → your.public.ip
+```
+
+### 2. Router Port Forward
+
+Forward port 22 on your TP-Link router to the server's LAN IP (`192.168.0.x:22`).
+
+### 3. SSH Config (on your MacBook)
+
+Add to `~/.ssh/config`:
+
+```
+Host homelab
+    HostName homelab.example.com
+    User kaka
+    IdentityFile ~/.ssh/id_ed25519
+    # Uncomment to auto-tunnel service UIs on connect
+    # LocalForward 9000 localhost:9000   # Portainer
+    # LocalForward 8096 localhost:8096   # Jellyfin
+    # LocalForward 81   localhost:81     # Nginx Proxy Manager
+    # LocalForward 8053 localhost:8053   # AdGuard Home
+    # LocalForward 9091 localhost:9091   # qBittorrent
+```
+
+Then from anywhere:
+
+```bash
+ssh homelab
+```
+
+With tunnels uncommented, `http://localhost:9000` on your MacBook opens Portainer on the server — no ports exposed to the internet except SSH.
+
+---
+
 ## Maintenance
 
 ```bash
