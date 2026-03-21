@@ -1,6 +1,6 @@
 # Homelab
 
-Ubuntu Server 24.04 LTS on **OptiPlex 3070 Micro** (i3-9100, 16GB RAM, NVMe M.2 2230).
+Ubuntu Server 24.04 LTS.
 
 17 Docker containers: media automation, VPN-protected downloads, reverse proxy, DNS ad-blocking, Minecraft, and more.
 
@@ -62,7 +62,7 @@ All traffic routes through NordVPN. If the VPN drops, internet access cuts off (
 
 | Service | Port | Purpose |
 |---------|------|---------|
-| CraftyControl | 8443 | Minecraft server manager |
+| Minecraft (Fabric) | 25565 | Modded Java Edition server |
 
 ---
 
@@ -114,6 +114,25 @@ Create an admin account within 5 minutes of first start or it locks out.
 - Sonarr URL: `http://gluetun:8989`
 - Radarr URL: `http://gluetun:7878`
 
+### Minecraft (Fabric)
+Connect from the Minecraft launcher: `<SERVER_IP>:25565`
+
+**Adding mods:**
+```bash
+# Drop .jar files into the mods folder and restart
+cp my-mod.jar /opt/docker/minecraft/data/mods/
+docker restart minecraft
+docker logs -f minecraft   # watch it load
+```
+
+**Updating Minecraft or Fabric loader version:**
+Edit `docker-compose.yml` and change `VERSION` / `FABRIC_LOADER_VERSION`, then:
+```bash
+docker compose up -d minecraft
+```
+
+**World / config files:** `/opt/docker/minecraft/data/`
+
 ---
 
 ## Remote Access
@@ -141,12 +160,22 @@ Host homelab
     HostName homelab.example.com
     User kaka
     IdentityFile ~/.ssh/id_ed25519
-    # Uncomment to auto-tunnel service UIs on connect
-    # LocalForward 9000 localhost:9000   # Portainer
-    # LocalForward 8096 localhost:8096   # Jellyfin
-    # LocalForward 81   localhost:81     # Nginx Proxy Manager
-    # LocalForward 8053 localhost:8053   # AdGuard Home
-    # LocalForward 9091 localhost:9091   # qBittorrent
+    # Services bound to SERVER_IP (LAN only)
+    LocalForward 81    192.168.0.10:81      # Nginx Proxy Manager (admin)
+    LocalForward 3000  192.168.0.10:3000    # AdGuard (setup wizard)
+    LocalForward 8053  192.168.0.10:8053    # AdGuard (UI)
+    LocalForward 9000  192.168.0.10:9000    # Portainer
+    LocalForward 3001  192.168.0.10:3001    # Glance dashboard
+    LocalForward 51821 192.168.0.10:51821   # WireGuard UI
+    LocalForward 4000  192.168.0.10:4000    # SearXNG
+    # Services bound to all interfaces
+    LocalForward 8096  localhost:8096        # Jellyfin
+    LocalForward 9091  localhost:9091        # qBittorrent
+    LocalForward 9696  localhost:9696        # Prowlarr
+    LocalForward 8989  localhost:8989        # Sonarr
+    LocalForward 7878  localhost:7878        # Radarr
+    LocalForward 6767  localhost:6767        # Bazarr
+    LocalForward 3087  localhost:3087        # Youtarr
 ```
 
 Then from anywhere:
@@ -155,7 +184,7 @@ Then from anywhere:
 ssh homelab
 ```
 
-With tunnels uncommented, `http://localhost:9000` on your MacBook opens Portainer on the server — no ports exposed to the internet except SSH.
+All services are then available at `http://localhost:<port>` on your Mac — no ports exposed to the internet except SSH.
 
 ---
 
@@ -218,10 +247,9 @@ sudo ufw reload
 
 ## Hardware Notes
 
-- **NVMe**: M.2 2230 slot (not 2280). Recommended: WD SN740 or Sabrent Rocket Nano 512GB/1TB
-- **Media storage**: USB 3.0 external drive (2-4TB), mount via `/etc/fstab` to `/mnt/media`
-- **iGPU**: Intel UHD 630 with Quick Sync for Jellyfin hardware transcoding (near-zero CPU usage)
-- **Memory**: 16GB is sufficient for all 17 containers with the configured limits
+- **Media storage**: External drive (2-4TB recommended), mount via `/etc/fstab` to `/mnt/media`
+- **iGPU**: Intel Quick Sync supported for Jellyfin hardware transcoding if available
+- **Memory**: 16GB+ recommended to run all containers with configured limits
 
 ---
 

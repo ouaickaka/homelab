@@ -280,7 +280,7 @@ services:
     image: docker.io/searxng/searxng:latest
     container_name: searxng
     ports:
-      - ${SERVER_IP}:4000:8080
+      - 4000:8080
     volumes:
       - ${COMPOSE_DIR}/searxng:/etc/searxng
     environment:
@@ -304,9 +304,9 @@ services:
     image: docker.io/jc21/nginx-proxy-manager:latest
     container_name: nginx-proxy-manager
     ports:
-      - 0.0.0.0:80:80
-      - ${SERVER_IP}:81:81
-      - 0.0.0.0:443:443
+      - 80:80
+      - 81:81
+      - 443:443
     volumes:
       - ${COMPOSE_DIR}/nginx:/data
       - ${COMPOSE_DIR}/letsencrypt:/etc/letsencrypt
@@ -329,8 +329,8 @@ services:
     ports:
       - ${SERVER_IP}:53:53/tcp
       - ${SERVER_IP}:53:53/udp
-      - ${SERVER_IP}:3000:3000/tcp   # Setup wizard (first boot only)
-      - ${SERVER_IP}:8053:80/tcp
+      - 3000:3000/tcp   # Setup wizard (first boot only)
+      - 8053:80/tcp
     volumes:
       - ${COMPOSE_DIR}/adguard/work:/opt/adguardhome/work
       - ${COMPOSE_DIR}/adguard/conf:/opt/adguardhome/conf
@@ -362,7 +362,7 @@ services:
       - net.ipv4.conf.all.src_valid_mark=1
     ports:
       - 51820:51820/udp
-      - ${SERVER_IP}:51821:51821/tcp
+      - 51821:51821/tcp
     volumes:
       - ${COMPOSE_DIR}/wireguard:/etc/wireguard
       - /lib/modules:/lib/modules:ro
@@ -370,6 +370,7 @@ services:
       - WG_HOST=${PUBLIC_IP}
       - PASSWORD_HASH=${WG_PASSWORD_HASH}
       - WG_ALLOWED_IPS=${LAN_SUBNET}
+      - WG_DEFAULT_DNS=192.168.0.10
       - TZ=${TZ}
     mem_limit: 128m
     restart: unless-stopped
@@ -380,7 +381,7 @@ services:
     image: docker.io/glanceapp/glance:latest
     container_name: glance
     ports:
-      - ${SERVER_IP}:3001:8080
+      - 3001:8080
     volumes:
       - ${COMPOSE_DIR}/glance:/app/config
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -401,48 +402,78 @@ services:
     image: docker.io/portainer/portainer-ce:latest
     container_name: portainer
     ports:
-      - ${SERVER_IP}:9000:9000
+      - 9000:9000
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${COMPOSE_DIR}/portainer:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:9000/api/system/status || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
     mem_limit: 256m
     restart: unless-stopped
     networks:
       - homelab
 
+
   # ==============================================
-  # MINECRAFT (CraftyControl web panel)
+  # MINECRAFT MANAGEMENT (MCSManager)
   # ==============================================
 
-  crafty:
-    image: registry.craftycontrol.com/craftycontrol/crafty-4:latest
-    container_name: crafty
+  mcsmanager-daemon:
+    image: githubyumao/mcsmanager-daemon:latest
+    container_name: mcsmanager-daemon
     ports:
-      - 8443:8443           # Web panel (HTTPS)
-      - 8123:8123           # Dynmap (optional)
-      - 19132:19132/udp     # Bedrock (optional)
-      - 25500-25600:25500-25600  # Server ports
+      - 24444:24444
+      - 25565:25565         # Minecraft Java Edition
     volumes:
-      - ${COMPOSE_DIR}/crafty/backups:/crafty/backups
-      - ${COMPOSE_DIR}/crafty/logs:/crafty/logs
-      - ${COMPOSE_DIR}/crafty/servers:/crafty/servers
-      - ${COMPOSE_DIR}/crafty/config:/crafty/app/config
-      - ${COMPOSE_DIR}/crafty/import:/crafty/import
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ${COMPOSE_DIR}/mcsmanager/daemon/data:/opt/mcsmanager/daemon/data
+      - ${COMPOSE_DIR}/mcsmanager/daemon/logs:/opt/mcsmanager/daemon/logs
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      - TZ=${TZ}
-    healthcheck:
-      test: ["CMD-SHELL", "curl -skf https://localhost:8443/ || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    mem_limit: 3g
+      - MCSM_DOCKER_WORKSPACE_PATH=${COMPOSE_DIR}/mcsmanager/daemon/data/InstanceData
+    mem_limit: 4g
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  mcsmanager-web:
+    image: githubyumao/mcsmanager-web:latest
+    container_name: mcsmanager-web
+    ports:
+      - 23333:23333
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${COMPOSE_DIR}/mcsmanager/web/data:/opt/mcsmanager/web/data
+      - ${COMPOSE_DIR}/mcsmanager/web/logs:/opt/mcsmanager/web/logs
+    depends_on:
+      - mcsmanager-daemon
+    mem_limit: 512m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  # ==============================================
+  # CLOUDFLARE TUNNEL
+  # ==============================================
+
+  cloudflare-ddns:
+    image: favonia/cloudflare-ddns:latest
+    container_name: cloudflare-ddns
+    environment:
+      - CF_API_TOKEN=${CF_API_TOKEN}
+      - DOMAINS=${CF_DDNS_DOMAINS}
+      - PROXIED=false
+    mem_limit: 32m
+    restart: unless-stopped
+    networks:
+      - homelab
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    mem_limit: 128m
     restart: unless-stopped
     networks:
       - homelab
@@ -460,10 +491,11 @@ services:
       - TZ=${TZ}
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_SCHEDULE=0 0 4 * * *
-      - WATCHTOWER_ROLLING_RESTART=true
+      - WATCHTOWER_ROLLING_RESTART=false
       - WATCHTOWER_TIMEOUT=60s
       - WATCHTOWER_INCLUDE_STOPPED=false
       - WATCHTOWER_REVIVE_STOPPED=false
+      - DOCKER_API_VERSION=1.45
     mem_limit: 64m
     restart: unless-stopped
     networks:

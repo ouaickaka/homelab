@@ -101,10 +101,46 @@ For a homelab, grey (DNS only) is usually fine and simpler.
 
 ---
 
+---
+
+## Step 7 — Cloudflare Tunnel (zero open ports)
+
+Instead of forwarding ports 80/443 on your router, use a Cloudflare Tunnel. All traffic comes through Cloudflare's edge — your public IP is never exposed.
+
+### Create the tunnel
+
+1. Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels**
+2. **Create a tunnel** → select **Cloudflared** → name it `homelab`
+3. Copy the tunnel **token** (starts with `eyJ...`)
+4. Paste it into `.env` as `CLOUDFLARE_TUNNEL_TOKEN=<token>`
+5. Start the container: `docker compose up -d cloudflared`
+
+### Configure public hostnames in the tunnel
+
+In the tunnel config → **Public Hostnames** tab, add a route for each public service:
+
+| Subdomain | Domain | Service |
+|-----------|--------|---------|
+| jellyfin | example.com | `http://nginx-proxy-manager:80` |
+
+All traffic hits NPM first, which routes by hostname to the right container. Add more rows for any other public services.
+
+### NPM proxy host
+
+In NPM, add a proxy host for each public service:
+1. **Proxy Hosts** → **Add Proxy Host**
+2. Domain: `jellyfin.example.com`
+3. Forward to: `jellyfin`, port `8096`
+4. SSL: use your wildcard cert, enable **Force SSL**
+
+No ports need to be forwarded on your router. Keep WireGuard for admin access to internal services.
+
+---
+
 ## Result
 
 After setup:
-- `jellyfin.example.com` → your public IP → NPM → Jellyfin container (HTTPS, valid cert)
-- `docs.example.com` → your public IP → NPM → AFFiNE (or wherever you point it)
-- Internal services remain LAN-only
-- SSL certs auto-renew via DNS challenge without needing port 80 open
+- `jellyfin.example.com` → Cloudflare → cloudflared container → NPM → Jellyfin (HTTPS, no open ports)
+- Internal services (Portainer, AdGuard, etc.) — LAN or WireGuard only
+- SSL certs auto-renew via DNS challenge
+- Your public IP is never exposed

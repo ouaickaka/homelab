@@ -46,15 +46,25 @@ prompt() {
 }
 
 prompt_secret() {
-  local prompt_text="$1"
-  local input
-  while true; do
-    read -rsp "$(echo -e "  \033[0;36m$prompt_text\033[0m: ")" input
+  local prompt_text="$1" default="${2:-}"
+  local input trimmed
+  if [[ -n "$default" ]]; then
+    read -rsp "$(echo -e "  \033[0;36m$prompt_text\033[0m [saved - press Enter to keep]: ")" input
     echo ""
-    [ -n "$input" ] && break
-    log_warn "Required — please enter a value."
-  done
-  printf '%s' "$input"
+    trimmed="${input#"${input%%[[:graph:]]*}"}"   # strip leading whitespace/newlines
+    trimmed="${trimmed%"${trimmed##*[[:graph:]]}"}" # strip trailing
+    printf '%s' "${trimmed:-$default}"
+  else
+    while true; do
+      read -rsp "$(echo -e "  \033[0;36m$prompt_text\033[0m: ")" input
+      echo ""
+      trimmed="${input#"${input%%[[:graph:]]*}"}"
+      trimmed="${trimmed%"${trimmed##*[[:graph:]]}"}"
+      [ -n "$trimmed" ] && break
+      log_warn "Required — please enter a value."
+    done
+    printf '%s' "$trimmed"
+  fi
 }
 
 # ─── Banner ──────────────────────────────────────────────────────────────────
@@ -69,7 +79,7 @@ cat << 'BANNER'
 |__| |__||_______||_|   |_||_______||_______||__| |__||_______|
 BANNER
 echo -e "\033[0m"
-log_info "OptiPlex Homelab Installer"
+log_info "Homelab Installer"
 log_info "This will install Docker, configure SSH, set up firewall,"
 log_info "create directories, and start the full homelab stack."
 echo ""
@@ -82,46 +92,86 @@ if ! curl -s --max-time 5 ifconfig.me > /dev/null 2>&1; then
 fi
 log_success "Internet OK"
 
+# ─── Load saved config (re-run defaults) ────────────────────────────────────
+CONFIG_FILE="$SCRIPT_DIR/.install.conf"
+if [[ -f "$CONFIG_FILE" ]]; then
+  # shellcheck source=/dev/null
+  source "$CONFIG_FILE"
+  log_info "Loaded saved config — press Enter to keep existing values"
+fi
+
 # ─── Auto-detect values ─────────────────────────────────────────────────────
 _detected_ip="$(hostname -I | awk '{print $1}')"
 _detected_public_ip="$(curl -s --max-time 5 ifconfig.me 2>/dev/null || echo 'unknown')"
 _detected_tz="$(timedatectl show --property=Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo 'Europe/London')"
-_detected_subnet="$(ip route | awk '/src/ && !/127/ {print $1; exit}')"
+_detected_subnet="$(ip route | awk '!/default/ && !/127/ && /\// {print $1; exit}')"
+# Fallback: derive /24 from server IP if route detection fails
+if [[ -z "${_detected_subnet}" ]]; then
+  _detected_subnet="$(hostname -I | awk '{n=$1; sub(/\.[0-9]+$/, ".0", n); print n"/24"}')"
+fi
 
 echo ""
 log_info "Detected values (press Enter to accept defaults):"
 echo ""
 
-TZ="$(prompt "Timezone" "$_detected_tz")"
-SERVER_IP="$(prompt "Server LAN IP" "$_detected_ip")"
-PUBLIC_IP="$(prompt "Public IP" "$_detected_public_ip")"
-LAN_SUBNET="$(prompt "LAN subnet (for WireGuard)" "$_detected_subnet")"
+TZ="$(prompt "Timezone" "${TZ:-$_detected_tz}")"
+SERVER_IP="$(prompt "Server LAN IP" "${SERVER_IP:-$_detected_ip}")"
+PUBLIC_IP="$(prompt "Public IP" "${PUBLIC_IP:-$_detected_public_ip}")"
+LAN_SUBNET="$(prompt "LAN subnet (for WireGuard)" "${LAN_SUBNET:-$_detected_subnet}")"
 
 echo ""
 log_info "NordVPN credentials (from NordVPN dashboard → Manual Setup → OpenVPN):"
-OPENVPN_USER="$(prompt "NordVPN service username" "")"
-OPENVPN_PASSWORD="$(prompt_secret "NordVPN service password")"
-SERVER_REGIONS="$(prompt "VPN server region" "United Kingdom")"
+OPENVPN_USER="$(prompt "NordVPN service username" "${OPENVPN_USER:-}")"
+OPENVPN_PASSWORD="$(prompt_secret "NordVPN service password" "${OPENVPN_PASSWORD:-}")"
+SERVER_REGIONS="$(prompt "VPN server region" "${SERVER_REGIONS:-United Kingdom}")"
 
 echo ""
 log_info "WireGuard UI password:"
-_wg_pass="$(prompt_secret "WireGuard web UI password")"
+_wg_pass="$(prompt_secret "WireGuard web UI password" "${_wg_pass:-}")"
 
 echo ""
 log_info "Youtarr credentials:"
-YOUTARR_AUTH_USERNAME="$(prompt "Youtarr username" "admin")"
-YOUTARR_AUTH_PASSWORD="$(prompt_secret "Youtarr password")"
+YOUTARR_AUTH_USERNAME="$(prompt "Youtarr username" "${YOUTARR_AUTH_USERNAME:-admin}")"
+YOUTARR_AUTH_PASSWORD="$(prompt_secret "Youtarr password" "${YOUTARR_AUTH_PASSWORD:-}")"
 
 echo ""
 log_info "SSH public key:"
 echo "  Paste your public key (from ~/.ssh/id_*.pub on your Mac/PC):"
-SSH_PUBLIC_KEY="$(prompt "SSH public key" "")"
+SSH_PUBLIC_KEY="$(prompt "SSH public key" "${SSH_PUBLIC_KEY:-}")"
+
+echo ""
+log_info "Cloudflare credentials:"
+echo "  API token: Cloudflare dashboard → My Profile → API Tokens → Create Token (Edit zone DNS template)"
+CF_API_TOKEN="$(prompt_secret "Cloudflare API token" "${CF_API_TOKEN:-}")"
+CF_DDNS_DOMAINS="$(prompt "Domains for DDNS (comma-separated)" "${CF_DDNS_DOMAINS:-example.com}")"
+echo "  Tunnel token: Zero Trust → Networks → Tunnels → your tunnel → token"
+CLOUDFLARE_TUNNEL_TOKEN="$(prompt_secret "Cloudflare Tunnel token" "${CLOUDFLARE_TUNNEL_TOKEN:-}")"
 
 echo ""
 log_info "Claude Code (Anthropic API key):"
 echo "  Get your key from: https://console.anthropic.com/settings/keys"
-ANTHROPIC_API_KEY="$(prompt_secret "Anthropic API key")"
+ANTHROPIC_API_KEY="$(prompt_secret "Anthropic API key" "${ANTHROPIC_API_KEY:-}")"
 echo ""
+
+# ─── Save config for re-runs ─────────────────────────────────────────────────
+{
+  printf 'TZ=%q\n'                    "$TZ"
+  printf 'SERVER_IP=%q\n'             "$SERVER_IP"
+  printf 'PUBLIC_IP=%q\n'             "$PUBLIC_IP"
+  printf 'LAN_SUBNET=%q\n'            "$LAN_SUBNET"
+  printf 'OPENVPN_USER=%q\n'          "$OPENVPN_USER"
+  printf 'OPENVPN_PASSWORD=%q\n'      "$OPENVPN_PASSWORD"
+  printf 'SERVER_REGIONS=%q\n'        "$SERVER_REGIONS"
+  printf '_wg_pass=%q\n'              "$_wg_pass"
+  printf 'YOUTARR_AUTH_USERNAME=%q\n' "$YOUTARR_AUTH_USERNAME"
+  printf 'YOUTARR_AUTH_PASSWORD=%q\n' "$YOUTARR_AUTH_PASSWORD"
+  printf 'SSH_PUBLIC_KEY=%q\n'        "$SSH_PUBLIC_KEY"
+  printf 'CF_API_TOKEN=%q\n'            "$CF_API_TOKEN"
+  printf 'CF_DDNS_DOMAINS=%q\n'         "$CF_DDNS_DOMAINS"
+  printf 'CLOUDFLARE_TUNNEL_TOKEN=%q\n' "$CLOUDFLARE_TUNNEL_TOKEN"
+  printf 'ANTHROPIC_API_KEY=%q\n'     "$ANTHROPIC_API_KEY"
+} > "$CONFIG_FILE"
+chmod 600 "$CONFIG_FILE"
 
 # ─── Auto-generate secrets ───────────────────────────────────────────────────
 YOUTARR_DB_PASSWORD="$(openssl rand -hex 16)"
@@ -204,11 +254,13 @@ log_success "Default editor set to micro"
 
 # Anthropic API key for Claude Code
 if [ -n "$ANTHROPIC_API_KEY" ]; then
-  if ! grep -q 'ANTHROPIC_API_KEY' "$PROFILE" 2>/dev/null; then
-    printf '\n# Claude Code API key\nexport ANTHROPIC_API_KEY="%s"\n' "$ANTHROPIC_API_KEY" >> "$PROFILE"
-  else
-    sed -i "s|^export ANTHROPIC_API_KEY=.*|export ANTHROPIC_API_KEY=\"${ANTHROPIC_API_KEY}\"|" "$PROFILE"
-  fi
+  # Scrub all previous traces: comment lines, export lines, bare key lines
+  sed -i '/^# Claude Code API key$/d' "$PROFILE"
+  sed -i '/^export ANTHROPIC_API_KEY/d' "$PROFILE"
+  sed -i '/^sk-ant-/d' "$PROFILE"
+  # Remove any trailing blank lines left behind, then append cleanly
+  sed -i -e '/^$/N;/^\n$/d' "$PROFILE"
+  { echo ""; echo "# Claude Code API key"; echo "export ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}"; } >> "$PROFILE"
   export ANTHROPIC_API_KEY
   log_success "Anthropic API key written to $PROFILE"
 fi
@@ -276,11 +328,11 @@ log_step 3 "Installing Docker"
 if ! command -v docker &>/dev/null; then
   log_info "Docker not found, installing..."
   curl -fsSL https://get.docker.com | sh
-  sudo usermod -aG docker "$USER"
   log_success "Docker installed"
 else
   log_success "Docker already installed"
 fi
+sudo usermod -aG docker "$USER"
 
 # Docker daemon config — log rotation + default address pool
 sudo mkdir -p /etc/docker
@@ -293,7 +345,8 @@ sudo tee /etc/docker/daemon.json > /dev/null <<'DAEMON'
   },
   "default-address-pools": [
     { "base": "172.20.0.0/12", "size": 24 }
-  ]
+  ],
+  "dns": ["1.1.1.1", "8.8.8.8"]
 }
 DAEMON
 sudo systemctl restart docker 2>/dev/null || true
@@ -341,7 +394,8 @@ sudo mkdir -p \
   "$COMPOSE_DIR"/{jellyfin,searxng,nginx,letsencrypt} \
   "$COMPOSE_DIR"/{adguard/work,adguard/conf} \
   "$COMPOSE_DIR"/{wireguard,glance,portainer} \
-  "$COMPOSE_DIR"/{crafty/backups,crafty/logs,crafty/servers,crafty/config,crafty/import} \
+  "$COMPOSE_DIR"/{mcsmanager/daemon/data,mcsmanager/daemon/logs} \
+  "$COMPOSE_DIR"/{mcsmanager/web/data,mcsmanager/web/logs} \
   "$MEDIA_PATH"/{movies,tvshows,youtube} \
   "$DOWNLOADS_PATH"
 
@@ -353,9 +407,10 @@ log_step 7 "Writing service configs"
 
 # SearXNG
 if [ ! -f "$COMPOSE_DIR/searxng/settings.yml" ]; then
-  cat > "$COMPOSE_DIR/searxng/settings.yml" <<'SEARXNG'
+  cat > "$COMPOSE_DIR/searxng/settings.yml" <<SEARXNG
 use_default_settings: true
 server:
+  secret_key: ${SEARXNG_SECRET_KEY}
   limiter: false
   image_proxy: true
 ui:
@@ -367,6 +422,10 @@ search:
 SEARXNG
   log_info "SearXNG settings.yml written"
 else
+  # Ensure secret_key is set (idempotent update)
+  if ! grep -q 'secret_key' "$COMPOSE_DIR/searxng/settings.yml"; then
+    sed -i "/^server:/a\\  secret_key: ${SEARXNG_SECRET_KEY}" "$COMPOSE_DIR/searxng/settings.yml"
+  fi
   log_info "SearXNG settings.yml already exists, skipping"
 fi
 
@@ -415,61 +474,65 @@ pages:
             cache: 1h
             feeds:
               - url: https://github.com/glanceapp/glance/releases.atom
-                title: Glance Releases
+                title: Glance
               - url: https://github.com/qdm12/gluetun/releases.atom
-                title: Gluetun Releases
+                title: Gluetun
+              - url: https://github.com/jellyfin/jellyfin/releases.atom
+                title: Jellyfin
 
       - size: full
         widgets:
           - type: bookmarks
             groups:
-              - title: Media Services
+              - title: Watch
                 color: 10 70 50
                 links:
                   - title: Jellyfin
-                    url: http://${SERVER_IP}:8096
+                    url: https://jellyfin.example.com
 
-              - title: Download Management
+              - title: Download
                 color: 245 60 50
                 links:
                   - title: qBittorrent
-                    url: http://${SERVER_IP}:9091
-                  - title: Prowlarr
-                    url: http://${SERVER_IP}:9696
+                    url: https://qbittorrent.example.com
                   - title: Sonarr
-                    url: http://${SERVER_IP}:8989
+                    url: https://sonarr.example.com
                   - title: Radarr
-                    url: http://${SERVER_IP}:7878
+                    url: https://radarr.example.com
                   - title: Bazarr
-                    url: http://${SERVER_IP}:6767
+                    url: https://bazarr.example.com
+                  - title: Prowlarr
+                    url: https://prowlarr.example.com
                   - title: Youtarr
-                    url: http://${SERVER_IP}:3087
+                    url: https://youtarr.example.com
 
               - title: Search
                 color: 270 60 50
                 links:
                   - title: SearXNG
-                    url: http://${SERVER_IP}:4000
+                    url: https://searxng.example.com
 
-              - title: Infrastructure
+              - title: Manage
                 color: 200 60 50
                 links:
-                  - title: AdGuard Home
-                    url: http://${SERVER_IP}:8053
                   - title: Portainer
-                    url: http://${SERVER_IP}:9000
+                    url: https://portainer.example.com
+                  - title: AdGuard
+                    url: https://adguard.example.com
                   - title: Nginx Proxy
                     url: http://${SERVER_IP}:81
                   - title: WireGuard
-                    url: http://${SERVER_IP}:51821
+                    url: https://wireguard.example.com
                   - title: Gluetun
                     url: http://${SERVER_IP}:8000
 
-              - title: Game
+              - title: Gaming
                 color: 120 60 50
                 links:
-                  - title: CraftyControl
-                    url: https://${SERVER_IP}:8443
+                  - title: MCSManager
+                    url: https://mcsmanager.example.com
+                  - title: Minecraft
+                    url: minecraft://${SERVER_IP}:25565
 
           - type: docker-containers
             limit: 20
@@ -501,8 +564,15 @@ sudo ufw allow 22/tcp comment "SSH"
 sudo ufw allow 80/tcp comment "HTTP"
 sudo ufw allow 443/tcp comment "HTTPS"
 sudo ufw allow 51820/udp comment "WireGuard"
-sudo ufw allow 25500:25600/tcp comment "Minecraft"
-sudo ufw allow from "${LAN_SUBNET}" comment "LAN"
+sudo ufw allow 25565/tcp comment "Minecraft"
+sudo ufw allow 23333/tcp comment "MCSManager web"
+sudo ufw allow 24444/tcp comment "MCSManager daemon"
+if [[ -n "${LAN_SUBNET}" && "${LAN_SUBNET}" != "default" ]]; then
+  sudo ufw allow from "${LAN_SUBNET}" comment "LAN"
+else
+  log_warn "Skipping LAN rule — no valid subnet provided"
+fi
+sudo ufw allow from 172.20.0.0/16 to any port 53 comment "Docker DNS to AdGuard"
 echo "y" | sudo ufw enable
 log_success "Firewall enabled — LAN open, WAN restricted to SSH/HTTP/HTTPS/WG/MC"
 
@@ -529,13 +599,13 @@ SYSCTL
 fi
 log_success "Swap tuned (swappiness=10, vfs_cache_pressure=50)"
 
-# ─── Step 11: Intel iGPU permissions ────────────────────────────────────────
+# ─── Step 11: iGPU permissions ───────────────────────────────────────────────
 log_step 11 "Configuring iGPU access for Jellyfin"
 
 if [ -d /dev/dri ]; then
   sudo usermod -aG render "$USER" 2>/dev/null || true
   sudo usermod -aG video "$USER" 2>/dev/null || true
-  log_success "iGPU access configured (/dev/dri available — Intel Quick Sync ready)"
+  log_success "iGPU access configured (/dev/dri available — hardware transcoding ready)"
 else
   log_warn "No /dev/dri found — Jellyfin will use software transcoding"
 fi
@@ -566,6 +636,9 @@ _openvpn_pass_escaped="${OPENVPN_PASSWORD//\$/\$\$}"
   printf 'YOUTARR_AUTH_USERNAME=%s\n' "$YOUTARR_AUTH_USERNAME"
   printf 'YOUTARR_AUTH_PASSWORD=%s\n' "$YOUTARR_AUTH_PASSWORD"
   printf 'SEARXNG_SECRET_KEY=%s\n' "$SEARXNG_SECRET_KEY"
+  printf 'CF_API_TOKEN=%s\n'            "$CF_API_TOKEN"
+  printf 'CF_DDNS_DOMAINS=%s\n'         "$CF_DDNS_DOMAINS"
+  printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
 } > "$SCRIPT_DIR/.env"
 log_success ".env written"
 
@@ -606,7 +679,8 @@ echo "  AdGuard Home     http://${SERVER_IP}:8053  (setup wizard on first boot)"
 echo "  WireGuard        http://${SERVER_IP}:51821"
 echo "  Glance           http://${SERVER_IP}:3001"
 echo "  Portainer        http://${SERVER_IP}:9000  (create admin within 5 min)"
-echo "  CraftyControl    https://${SERVER_IP}:8443"
+echo "  MCSManager       http://${SERVER_IP}:23333 (Minecraft server management)"
+echo "  Minecraft        ${SERVER_IP}:25565        (connect via MCSManager)"
 echo ""
 log_info "SSH: ssh $(whoami)@${SERVER_IP}"
 log_info "Claude Code: claude"
