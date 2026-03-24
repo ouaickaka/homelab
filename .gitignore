@@ -8,4 +8,5 @@
 !.env.example
 !CLOUDFLARE_SETUP.md
 !README.md
+!CLAUDE.md
 !.gitignore
