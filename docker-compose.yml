@@ -424,7 +424,10 @@ services:
   # ==============================================
 
   mcsmanager-daemon:
-    image: githubyumao/mcsmanager-daemon:latest
+    build:
+      context: .
+      dockerfile: mcsmanager-daemon.Dockerfile
+    image: mcsmanager-daemon-java:latest
     container_name: mcsmanager-daemon
     ports:
       - 24444:24444

@@ -54,11 +54,11 @@
 - **RAM**: -Xms4G -Xmx6G (Aikar's flags)
 - **Mods added**: Chunky, TreeHarvester, Collective, OreHarvester
 
-### CRITICAL: Java 17 in daemon container
-The mcsmanager-daemon container does NOT persist Java installs across restarts/recreates.
-After every `docker compose up -d` or container recreate, run:
+### Java in daemon container
+Java 21 is baked into the custom `mcsmanager-daemon-java` image via `mcsmanager-daemon.Dockerfile`.
+No manual install needed after restarts. To rebuild after base image updates:
 ```bash
-docker exec mcsmanager-daemon bash -c "apt-get update -qq && apt-get install -y openjdk-17-jre-headless"
+docker compose build mcsmanager-daemon && docker compose up -d --force-recreate mcsmanager-daemon
 ```
 
 ### Other MCSManager Instances
