@@ -640,6 +640,7 @@ _openvpn_pass_escaped="${OPENVPN_PASSWORD//\$/\$\$}"
   printf 'CF_DDNS_DOMAINS=%s\n'         "$CF_DDNS_DOMAINS"
   printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
 } > "$SCRIPT_DIR/.env"
+chmod 600 "$SCRIPT_DIR/.env"
 log_success ".env written"
 
 # Pull all images first for cleaner startup

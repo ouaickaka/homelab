@@ -361,7 +361,6 @@ services:
   wireguard:
     image: ghcr.io/wg-easy/wg-easy:latest
     container_name: wireguard
-    privileged: true
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -435,7 +434,6 @@ services:
       - /etc/timezone:/etc/timezone:ro
       - ${COMPOSE_DIR}/mcsmanager/daemon/data:/opt/mcsmanager/daemon/data
       - ${COMPOSE_DIR}/mcsmanager/daemon/logs:/opt/mcsmanager/daemon/logs
-      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - MCSM_DOCKER_WORKSPACE_PATH=${COMPOSE_DIR}/mcsmanager/daemon/data/InstanceData
     mem_limit: 8g
