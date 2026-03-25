@@ -3,7 +3,7 @@
 ## The Server
 - **Machine**: Dell OptiPlex (migrated from 192.168.0.10 → new OptiPlex at 192.168.0.10)
 - **OS**: Ubuntu 24.04 LTS
-- **RAM**: 32GB
+- **RAM**: 16GB
 - **Storage**: 2x 240GB SATA SSD (LVM extended, ~444GB total on `/`)
 - **User**: `kaka`
 - **Domain**: `example.com` (Cloudflare DNS + tunnel)
@@ -37,9 +37,10 @@
 | Gluetun VPN | — | 8000 (API) |
 
 ### VPN Routing
-- Gluetun container IP: `172.20.0.7` (NordVPN, United Kingdom)
+- Gluetun container IP: `172.20.0.5` (NordVPN, United Kingdom)
 - All *arr containers + qBittorrent + Bazarr route through Gluetun
-- Use `172.20.0.7:<port>` to reach VPN-routed services internally
+- Use `172.20.0.5:<port>` to reach VPN-routed services internally
+- Sonarr/Radarr/Prowlarr share Gluetun's network namespace — use `localhost:<port>` between them
 
 ## Minecraft Server (ATM9 Lite)
 - **Instance UUID**: `e0aed630-8469-4d7f-bce0-cc51789bb578`
@@ -83,7 +84,7 @@ cd ~/homelab && bash install.sh
 Saved config is at `~/homelab/.install.conf` — press Enter to reuse all values.
 
 ## Key Facts & Gotchas
-- **mem_limit for mcsmanager-daemon**: 16g (Java 6GB heap + Node.js overhead)
+- **mem_limit for mcsmanager-daemon**: 8g (Java 6GB heap + Node.js overhead, tuned for 16GB machine)
 - **qBittorrent port**: 9091 (not 8080)
 - **SESSION.LOCK**: If Minecraft won't start, check for orphaned session.lock: `rm -f .../world/session.lock`
 - **Docker daemon.json**: Sets DNS to 1.1.1.1/8.8.8.8, log rotation 10MB x3, address pool 172.20.0.0/12

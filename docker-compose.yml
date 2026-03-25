@@ -276,6 +276,14 @@ services:
   # SEARCH
   # ==============================================
 
+  tor:
+    image: docker.io/dperson/torproxy:latest
+    container_name: tor
+    restart: unless-stopped
+    mem_limit: 128m
+    networks:
+      - homelab
+
   searxng:
     image: docker.io/searxng/searxng:latest
     container_name: searxng
@@ -462,6 +470,7 @@ services:
       - CF_API_TOKEN=${CF_API_TOKEN}
       - DOMAINS=${CF_DDNS_DOMAINS}
       - PROXIED=false
+      - IP6_PROVIDER=none
     mem_limit: 32m
     restart: unless-stopped
     networks:
