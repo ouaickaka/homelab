@@ -1,3 +1,5 @@
+> **Retired:** this homelab is no longer running. The repository is kept as a reference for the setup and the installer.
+
 # Homelab
 
 Ubuntu Server 24.04 LTS.
