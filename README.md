@@ -158,7 +158,7 @@ Add to `~/.ssh/config`:
 ```
 Host homelab
     HostName homelab.example.com
-    User kaka
+    User youruser
     IdentityFile ~/.ssh/id_ed25519
     # Services bound to SERVER_IP (LAN only)
     LocalForward 81    192.168.0.10:81      # Nginx Proxy Manager (admin)

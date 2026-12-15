@@ -5,7 +5,7 @@
 - **OS**: Ubuntu 24.04 LTS
 - **RAM**: 16GB
 - **Storage**: 2x 240GB SATA SSD (LVM extended, ~444GB total on `/`)
-- **User**: `kaka`
+- **User**: `youruser`
 - **Domain**: `example.com` (Cloudflare DNS + tunnel)
 - **Public IP**: `your.public.ip`
 - **LAN subnet**: `192.168.0.0/24`
@@ -92,9 +92,4 @@ Saved config is at `~/homelab/.install.conf` — press Enter to reuse all values
 - **AdGuard**: Binds to SERVER_IP:53 — update .env if IP changes
 
 ## User
-- Name: Kaka
-- Email: ouaickaka@gmail.com
-- Playing ATM9 Lite with missus and a friend (3 players, casual)
-- Likes: tech/progression mods, simple setups, not 1000s of items
-- Missus: prefers pretty/vanilla
-- Friend: vanilla QoL
+- Runs an ATM9 Lite server for a small casual group

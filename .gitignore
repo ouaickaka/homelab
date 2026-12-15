@@ -4,7 +4,6 @@
 # Core files
 !docker-compose.yml
 !install.sh
-!.env
 !.env.example
 !CLOUDFLARE_SETUP.md
 !README.md
