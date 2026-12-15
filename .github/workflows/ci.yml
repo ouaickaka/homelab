@@ -1,0 +1,15 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker-compose configuration
+        run: docker compose --env-file .env.example config -q
+      - name: Lint install.sh
+        run: shellcheck install.sh

@@ -12,3 +12,7 @@
 !mcsmanager-daemon.Dockerfile
 !benchmarks/
 !benchmarks/**
+!LICENSE
+!SECURITY.md
+!.github/
+!.github/**
